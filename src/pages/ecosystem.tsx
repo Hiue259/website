@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import Layout from '@theme/Layout';
 import { useHistory, useLocation } from '@docusaurus/router';
@@ -50,6 +50,11 @@ export default function Ecosystem(): ReactNode {
     (initialParams.get('sort') as 'name-asc' | 'name-desc') ?? 'name-asc',
   );
   const [currentPage, setCurrentPage] = useState(Number(initialParams.get('page')) || 1);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const categoryRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const pendingFocusRef = useRef<
+    { kind: 'category'; name: string } | { kind: 'search' } | null
+  >(null);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -132,7 +137,31 @@ export default function Ecosystem(): ReactNode {
   const startItem = filteredPlugins.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
   const endItem = Math.min(safePage * PAGE_SIZE, filteredPlugins.length);
 
+  useEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    pendingFocusRef.current = null;
+    if (target.kind === 'search') {
+      searchInputRef.current?.focus();
+    } else {
+      categoryRefs.current.get(target.name)?.focus();
+    }
+  }, [categoryCounts]);
+
   const toggleCategory = (name: string) => {
+    const willBeRemoved =
+      selectedCategories.has(name) &&
+      !plugins.some((p) => p.category === name && matchesSearch(p, searchQuery));
+    if (willBeRemoved) {
+      const idx = categoryCounts.findIndex((c) => c.name === name);
+      const remaining = categoryCounts.filter((c) => c.name !== name);
+      if (remaining.length === 0) {
+        pendingFocusRef.current = { kind: 'search' };
+      } else {
+        const nextIdx = Math.min(Math.max(idx, 0), remaining.length - 1);
+        pendingFocusRef.current = { kind: 'category', name: remaining[nextIdx].name };
+      }
+    }
     setSelectedCategories((prev) => {
       const next = new Set(prev);
       if (next.has(name)) next.delete(name);
@@ -203,6 +232,7 @@ export default function Ecosystem(): ReactNode {
                 />
               </svg>
               <input
+                ref={searchInputRef}
                 type="text"
                 className={styles.searchInput}
                 placeholder="Search the Ecosystem (e.g., AI, gateway, observability)"
@@ -230,6 +260,10 @@ export default function Ecosystem(): ReactNode {
                       <label key={name} className={styles.categoryItem}>
                         <span className={styles.categoryItemLeft}>
                           <input
+                            ref={(el) => {
+                              if (el) categoryRefs.current.set(name, el);
+                              else categoryRefs.current.delete(name);
+                            }}
                             type="checkbox"
                             className={styles.checkbox}
                             checked={selectedCategories.has(name)}
